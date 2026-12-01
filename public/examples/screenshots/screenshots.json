@@ -1,0 +1,42 @@
+{
+  "width": 1290,
+  "height": 2796,
+  "screenshots": [
+    {
+      "file": "habit-tracker-1.jpg",
+      "headline": "Build better habits",
+      "subheadline": "Track your daily routine in one tap",
+      "uiText": [
+        "Today",
+        "Drink water",
+        "Read 10 pages",
+        "Morning walk",
+        "3 of 5 done"
+      ]
+    },
+    {
+      "file": "habit-tracker-2.jpg",
+      "headline": "See your streaks grow",
+      "subheadline": "Weekly charts show your progress",
+      "uiText": [
+        "This week",
+        "Current streak",
+        "12 days",
+        "Best streak",
+        "21 days"
+      ]
+    },
+    {
+      "file": "habit-tracker-3.jpg",
+      "headline": "Never miss a habit",
+      "subheadline": "Smart reminders at the right time",
+      "uiText": [
+        "Reminders",
+        "Morning walk",
+        "7:30 AM",
+        "Read 10 pages",
+        "9:00 PM"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,86 @@
+@import 'tailwindcss';
+
+/*
+ * Design tokens, ported unchanged from the theme project (D:/frontend/src/index.css).
+ * Neutral greys + one indigo accent, Inter / JetBrains Mono.
+ * Utilities: text-fg, text-fg-3, text-caption, bg-page-alt, bg-surface-subtle,
+ * border-stroke-subtle, bg-accent, bg-accent-soft, text-accent-text, ...
+ *
+ * Fonts are self-hosted by next/font (see app/fonts.ts); it sets --font-inter and
+ * --font-jetbrains-mono on <html>, and the families below fall back to system fonts.
+ */
+@theme {
+  --font-sans: var(--font-inter), 'Inter', 'Inter Fallback', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains-mono), 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* text */
+  --color-fg: #1c1d1f;
+  --color-fg-2: #232529;
+  --color-fg-3: #505967;
+  --color-caption: #687281;
+  --color-disabled: #d3d8df;
+
+  /* backgrounds */
+  --color-page: #ffffff;
+  --color-page-alt: #fafafb;
+  --color-surface: #edeff3;
+  --color-surface-subtle: #f3f4f6;
+  --color-ink: #101010; /* dark bands */
+
+  /* strokes */
+  --color-stroke-weak: #edeff3;
+  --color-stroke-subtle: #e4e7ec;
+  --color-stroke: #d3d8df;
+  --color-stroke-strong: #cad0d9;
+
+  /* accent */
+  --color-accent: #4f47e3;
+  --color-accent-bright: #6c63ff;
+  --color-accent-soft: #e8e7ff;
+  --color-accent-text: #4038c6;
+
+  /* status */
+  --color-positive: #22c55e;
+  --color-warning: #b37b04;
+
+  --shadow-panel: 0 0 0 1px rgb(11 13 24 / 6%), 0 1px 2px 0 rgb(11 13 24 / 2.4%), 0 3px 6px 0 rgb(11 13 24 / 3%),
+    0 8px 14px 0 rgb(11 13 24 / 3.5%), 0 16px 28px 0 rgb(11 13 24 / 4%);
+  --shadow-glow: 0 24px 60px -24px rgb(108 99 255 / 40%), inset 0 1px 0 0 rgb(108 99 255 / 20%);
+}
+
+@layer base {
+  /* Smooth in-page scrolling only for people who have not asked their system to reduce motion. */
+  @media (prefers-reduced-motion: no-preference) {
+    html {
+      scroll-behavior: smooth;
+    }
+  }
+  body {
+    @apply bg-page font-sans text-base/[22px] text-fg antialiased;
+    font-feature-settings: 'cv11', 'ss01';
+  }
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-accent;
+  }
+}
+
+@utility h-display {
+  /* 64px / 600 / -1.28px tracking on desktop */
+  @apply text-4xl font-semibold tracking-[-0.02em] sm:text-[64px] sm:leading-[0.95];
+}
+
+@utility h-section {
+  /* 40px / 500 / -0.4px tracking on desktop */
+  @apply text-[28px] leading-tight font-medium tracking-[-0.01em] sm:text-[40px] sm:leading-[1.15];
+}
+
+@utility bg-lines {
+  /* faint vertical lines used behind the hero */
+  background-image: repeating-linear-gradient(90deg, rgb(28 29 31 / 4%) 0 1px, transparent 1px 28px);
+}
+
+@utility icon-tile {
+  /* App icon tile: white backing so transparent artwork reads, hairline border, soft shadow (like store listings). */
+  background-color: #fff;
+  box-shadow: 0 0 0 1px rgb(11 13 24 / 8%), 0 1px 2px 0 rgb(11 13 24 / 6%), 0 2px 6px 0 rgb(11 13 24 / 6%);
+}
