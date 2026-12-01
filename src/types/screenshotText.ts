@@ -98,8 +98,31 @@ export interface ScreenshotResult {
   caption: string;
   uiText: string[];
   lines: ScreenshotLine[];
-  /** Mean confidence of the caption lines (0..1), null without caption lines. */
+  /** Mean confidence of the caption lines (0..1), null without caption lines or when the AI read the caption. */
   confidence: number | null;
+  /** "ai": OCR found no caption or read it poorly, and the AI re-read the image (plan section 22.3). */
+  textSource?: 'ocr' | 'ai';
+  /** Plan section 22.4. Null for failed screenshots; missing on reports saved before Phase 4. */
+  captionScore?: CaptionScore | null;
+}
+
+export type CaptionScoreStatus = 'pass' | 'partial' | 'fail' | 'notChecked';
+
+export interface CaptionScoreItem {
+  id: 'hasCaption' | 'shortHeadline' | 'readableSize' | 'keyword';
+  label: string;
+  points: number;
+  max: number;
+  status: CaptionScoreStatus;
+  message: string;
+}
+
+export interface CaptionScore {
+  /** 0-100 over the items that could be checked. */
+  total: number;
+  earned: number;
+  checkedMax: number;
+  items: CaptionScoreItem[];
 }
 
 export interface ScreenshotStats {
@@ -110,6 +133,8 @@ export interface ScreenshotStats {
   captionWords: number;
   /** 0..1, 2 decimals; null when no line was read. */
   averageConfidence: number | null;
+  /** Mean caption score of the read screenshots; missing on reports saved before Phase 4. */
+  averageCaptionScore?: number | null;
 }
 
 export interface ScreenshotTarget {
@@ -143,11 +168,46 @@ export interface ScreenshotReport {
 }
 
 /** GET /api/v1/screenshots/jobs/{jobId} response. */
-export interface ScreenshotJobResponse {
+/** POST /api/v1/screenshots/competitor-jobs body (plan section 22.6). */
+export interface CompetitorJobRequest {
+  store: StoreName;
+  country?: string;
+  language?: OcrLanguageCode;
+  keyword: string;
+  device: Device;
+  /** Your own app, left out of the top 5. */
+  excludeAppId?: string;
+}
+
+export interface CompetitorScreenshots {
+  /** Position in the store search (your own app's position is skipped). */
+  rank: number;
+  app: AppSummary;
+  /** The first 3 screenshots, with caption scores. */
+  screenshots: ScreenshotResult[];
+}
+
+/** The result of a competitor screenshot job. */
+export interface CompetitorScreenshotReport {
+  source: 'competitors';
+  keyword: string;
+  store: StoreName;
+  device: Device;
+  country: string;
+  language: OcrLanguageCode;
+  competitors: CompetitorScreenshots[];
+  /** Top apps left out: no listing, or no screenshots for the device. */
+  skipped: number;
+  /** Caption phrases over all apps; counts keyed "app1".."app5" in list order. */
+  keywords: KeywordTables<`app${number}`>;
+}
+
+/** GET /api/v1/screenshots/jobs/{jobId} response. `R` is the report type the job makes. */
+export interface ScreenshotJobResponse<R = ScreenshotReport> {
   jobId: string;
   status: JobStatus;
   progress: JobProgress;
-  result: ScreenshotReport | null;
+  result: R | null;
   error: JobError | null;
   /** ISO 8601. */
   createdAt: string;

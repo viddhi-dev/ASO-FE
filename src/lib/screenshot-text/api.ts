@@ -5,7 +5,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { ApiError, apiGet, apiPost } from '@/lib/api';
 import type { AppDetails, AppResolveRequest, AppSearchResponse, AppSummary, StoreName } from '@/types/apps';
-import type { ScreenshotJobCreatedResponse, ScreenshotJobRequest, ScreenshotJobResponse } from '@/types/screenshotText';
+import type { CompetitorJobRequest, ScreenshotJobCreatedResponse, ScreenshotReport, ScreenshotJobRequest, ScreenshotJobResponse } from '@/types/screenshotText';
 import {
   DEFAULT_STORE_LANG,
   JOB_POLL_INTERVAL_MS,
@@ -19,6 +19,7 @@ import {
 export const APPS_SEARCH_PATH = '/v1/apps/search';
 export const APPS_RESOLVE_PATH = '/v1/apps/resolve';
 export const JOBS_PATH = '/v1/screenshots/jobs';
+export const COMPETITOR_JOBS_PATH = '/v1/screenshots/competitor-jobs';
 
 /** Store answers change slowly (the API caches them for hours), so the browser keeps them for a while too. */
 const STORE_STALE_MS = 10 * 60_000;
@@ -35,7 +36,14 @@ export const resolveApp = (request: AppResolveRequest) => apiPost<AppDetails>(AP
 
 export const createScreenshotJob = (request: ScreenshotJobRequest) => apiPost<ScreenshotJobCreatedResponse>(JOBS_PATH, request);
 
-export const getScreenshotJob = (jobId: string) => apiGet<ScreenshotJobResponse>(`${JOBS_PATH}/${encodeURIComponent(jobId)}`);
+export const getScreenshotJob = <R = ScreenshotReport>(jobId: string) => apiGet<ScreenshotJobResponse<R>>(`${JOBS_PATH}/${encodeURIComponent(jobId)}`);
+
+export const createCompetitorJob = (request: CompetitorJobRequest) => apiPost<ScreenshotJobCreatedResponse>(COMPETITOR_JOBS_PATH, request);
+
+/** Competitor screenshot job (plan section 22.6); polled with useScreenshotJob like any job. */
+export function useCreateCompetitorJob() {
+  return useMutation<ScreenshotJobCreatedResponse, Error, CompetitorJobRequest>({ mutationFn: createCompetitorJob });
+}
 
 /** The search term as the API takes it, or '' when it is too short to search. */
 export const searchTerm = (query: string) => {
@@ -82,7 +90,7 @@ export function useCreateScreenshotJob() {
   return useMutation<ScreenshotJobCreatedResponse, Error, ScreenshotJobRequest>({ mutationFn: createScreenshotJob });
 }
 
-const isFinished = (job: ScreenshotJobResponse | undefined) => job?.status === 'done' || job?.status === 'failed';
+const isFinished = (job: { status: ScreenshotJobResponse['status'] } | undefined) => job?.status === 'done' || job?.status === 'failed';
 
 /** An error that will not go away by asking again: any 4xx except 429 (JOB_NOT_FOUND, validation). */
 const isFinalError = (error: unknown) => error instanceof ApiError && error.status >= 400 && error.status < 500 && error.status !== 429;
@@ -91,7 +99,7 @@ const isFinalError = (error: unknown) => error instanceof ApiError && error.stat
  * Polls GET /screenshots/jobs/{jobId} every second while the job is queued or running, and stops when it is done
  * or failed, on a final error, or after `timeoutMs` (then `timedOut` is true). `null` = no job.
  */
-export function useScreenshotJob(jobId: string | null, { intervalMs = JOB_POLL_INTERVAL_MS, timeoutMs = JOB_POLL_TIMEOUT_MS } = {}) {
+export function useScreenshotJob<R = ScreenshotReport>(jobId: string | null, { intervalMs = JOB_POLL_INTERVAL_MS, timeoutMs = JOB_POLL_TIMEOUT_MS } = {}) {
   const [timedOutJob, setTimedOutJob] = useState<string | null>(null);
   useEffect(() => {
     if (jobId === null) return;
@@ -100,9 +108,9 @@ export function useScreenshotJob(jobId: string | null, { intervalMs = JOB_POLL_I
   }, [jobId, timeoutMs]);
   const expired = jobId !== null && timedOutJob === jobId;
 
-  const query = useQuery<ScreenshotJobResponse, Error>({
+  const query = useQuery<ScreenshotJobResponse<R>, Error>({
     queryKey: ['screenshots', 'job', jobId],
-    queryFn: () => getScreenshotJob(jobId as string),
+    queryFn: () => getScreenshotJob<R>(jobId as string),
     enabled: jobId !== null && !expired,
     retry: false,
     staleTime: 0,

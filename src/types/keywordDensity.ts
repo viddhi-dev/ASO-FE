@@ -44,12 +44,16 @@ export interface KeywordDensityPlayFieldsRequest extends KeywordDensityAnalyzeRe
   mode: 'fields';
   store: 'play';
   fields: Partial<Record<PlayFieldKey, string>>;
+  /** Screenshot captions in store order (≤ 10, each ≤ 500 chars). Play scoring ignores them. */
+  screenshotCaptions?: string[];
 }
 
 export interface KeywordDensityAppStoreFieldsRequest extends KeywordDensityAnalyzeRequestBase {
   mode: 'fields';
   store: 'appStore';
   fields: Partial<Record<AppStoreFieldKey, string>>;
+  /** Screenshot captions in store order: the score checks "Keywords in screenshots 1-3" (score version "2"). */
+  screenshotCaptions?: string[];
 }
 
 export interface KeywordDensityPasteRequest extends KeywordDensityAnalyzeRequestBase {

@@ -32,7 +32,7 @@ export const TOOL_PAGES: readonly ToolPage[] = [
     path: '/tools/aso-keyword-density-checker',
     name: 'ASO Keyword Density Checker',
     comingSoon: false,
-    primaryAction: 'Analyze',
+    primaryAction: 'Audit app',
     title: `Free ASO Keyword Density Checker for App Store & Play Store | ${SITE_NAME}`,
   },
   {

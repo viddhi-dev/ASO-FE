@@ -4,8 +4,12 @@ import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent 
 import { Controller, useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { BarChart3, LoaderCircle, RotateCcw, ScanSearch, Sparkles, TextSearch } from 'lucide-react';
+import type { RewriteField } from '@/types/ai';
 import type { AppAuditRequest, AppAuditResponse } from '@/types/appAudit';
 import type { KeywordDensityAnalyzeRequest, KeywordDensityAnalyzeResponse } from '@/types/keywordDensity';
+import type { ScreenshotReport } from '@/types/screenshotText';
+import { screenshotCaptions } from '@/lib/keyword-density/coverage';
+import { readAuditPrefill } from '@/lib/keyword-density/prefill';
 import { analyzeErrorMessage, storeRequestErrorMessage, useAnalyzeKeywords, useAuditApp } from '@/lib/keyword-density/api';
 import { APP_STORE_EXAMPLE, FIELD_HINTS, PASTE_EXAMPLE, PLAY_EXAMPLE, REPLACE_WITH_EXAMPLE_PROMPT } from '@/lib/keyword-density/content';
 import {
@@ -93,6 +97,19 @@ export function KeywordDensityTool() {
   const picker = useAppPicker();
   const [pickError, setPickError] = useState(false);
 
+  // A prefilled link (from Tool 2 or a shared input): fill App search once on load. Never audits by itself.
+  const { setQuery: prefillQuery, setCountry: prefillCountry } = picker;
+  useEffect(() => {
+    const prefill = readAuditPrefill(window.location.search);
+    if (!prefill) return;
+    prefillQuery(prefill.app);
+    if (prefill.country) prefillCountry(prefill.country);
+    if (prefill.language) setValue('language', prefill.language);
+    if (prefill.targetKeywords.length) setValue('targetKeywords', prefill.targetKeywords);
+    // Run once on mount only: later edits are the user's.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const analysis = useAnalyzeKeywords();
   const audit = useAuditApp();
   const pending = analysis.isPending || audit.isPending;
@@ -104,11 +121,18 @@ export function KeywordDensityTool() {
   const resultsRef = useRef<HTMLDivElement>(null);
   const resultsHeadingRef = useRef<HTMLHeadingElement>(null);
   const focusResultsNext = useRef(false);
+  const keepScrollNext = useRef(false);
+  // The audited app's screenshot report (coverage map). Kept across the re-score it causes; cleared by a new run.
+  const [shots, setShots] = useState<ScreenshotReport | null>(null);
 
   // Bring a new result into view (on phones it starts below the form). After a successful Retry, the Retry
   // button is gone, so focus moves to the results heading instead of dropping to <body>.
   useEffect(() => {
     if (!result) return;
+    if (keepScrollNext.current) {
+      keepScrollNext.current = false; // a re-score in place (screenshot text added): the reader stays where they are
+      return;
+    }
     resultsRef.current?.scrollIntoView?.({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'start' });
     if (focusResultsNext.current) {
       focusResultsNext.current = false;
@@ -135,6 +159,7 @@ export function KeywordDensityTool() {
       onSuccess: (response) => {
         const data = response.analysis;
         setFailure(null);
+        setShots(null);
         setResult((previous) => ({ id: (previous?.id ?? 0) + 1, data, request: auditedRequest(response), audit: response }));
         setAnnouncement(`App audit of ${response.app.title} complete: ASO Text Score ${data.score?.total ?? 0}. ${announce(data)}`);
         onSuccess?.();
@@ -164,7 +189,27 @@ export function KeywordDensityTool() {
     });
   };
 
-  const submitAnalysis = handleSubmit((values) => run(toAnalyzeRequest(values)));
+  const submitAnalysis = handleSubmit((values) => {
+    setShots(null);
+    run(toAnalyzeRequest(values));
+  });
+
+  /** Screenshot text read for the audited app: re-score the same listing with its captions (score version 2). */
+  const addScreenshots = (report: ScreenshotReport) => {
+    setShots(report);
+    if (!result || result.request.mode !== 'fields') return;
+    const request = { ...result.request, screenshotCaptions: screenshotCaptions(report) };
+    const keptAudit = result.audit;
+    analysis.mutate(request, {
+      onSuccess: (data) => {
+        setFailure(null);
+        keepScrollNext.current = true;
+        setResult((previous) => ({ id: (previous?.id ?? 0) + 1, data, request, audit: keptAudit ? { ...keptAudit, analysis: data } : undefined }));
+        setAnnouncement(`Screenshot text added: ASO Text Score ${data.score?.total ?? 0}.`);
+      },
+      onError: (error) => setFailure({ error, kind: 'analyze' }),
+    });
+  };
   const submit = () => (tab === 'app' ? submitAudit() : submitAnalysis());
 
   const onSubmit = (e: FormEvent<HTMLFormElement>) => {
@@ -194,6 +239,19 @@ export function KeywordDensityTool() {
     setValue('fields', { ...EMPTY_FIELDS, keywordField, ...response.fields });
     changeTab('fields');
     document.getElementById(tabId(id, 'fields'))?.focus();
+  };
+
+  /** "Use this text" in the AI rewrite: the listing with the new text goes into Fields mode and is analyzed again. */
+  const applyRewrite = (field: RewriteField, newText: string) => {
+    if (!result || result.request.mode !== 'fields') return;
+    const previous = result.request;
+    const nextFields = { ...previous.fields, [field]: newText };
+    setValue('store', previous.store);
+    setValue('language', previous.language ?? DEFAULT_FORM_VALUES.language);
+    setValue('fields', { ...EMPTY_FIELDS, ...nextFields });
+    setValue('targetKeywords', previous.targetKeywords ?? []);
+    changeTab('fields');
+    run({ ...previous, fields: nextFields });
   };
 
   const fillExample = () => {
@@ -386,7 +444,9 @@ export function KeywordDensityTool() {
                 key={result.id}
                 data={result.data}
                 request={result.request}
-                audit={resultAudit ? { country: resultAudit.app.country, appId: resultAudit.app.appId } : undefined}
+                audit={resultAudit ? { country: resultAudit.app.country, appId: resultAudit.app.appId, app: resultAudit.app } : undefined}
+                onUseRewrite={applyRewrite}
+                screenshots={resultAudit ? { report: shots, onReport: addScreenshots } : undefined}
               />
             </div>
           </Panel>

@@ -330,7 +330,7 @@ export function ScreenshotTextTool() {
               </>
             }
           >
-            <ScreenshotResults key={shown.jobId} report={shown.report} images={shown.images} />
+            <ScreenshotResults key={shown.jobId} report={shown.report} images={shown.images} jobId={shown.jobId} />
           </Panel>
         )}
       </div>

@@ -1,7 +1,14 @@
 'use client';
 
 import { memo, useMemo, useState, type ReactNode } from 'react';
-import type { NgramSize } from '@/types/keywordDensity';
+import Link from 'next/link';
+import { ScanSearch } from 'lucide-react';
+import type { LanguageCode, NgramSize } from '@/types/keywordDensity';
+import { auditPrefillHref } from '@/lib/keyword-density/prefill';
+import { screenshotCsv } from '@/lib/export/csv';
+import { screenshotPdf } from '@/lib/export/pdf';
+import { ExportBar } from '../export/ExportBar';
+import { LANGUAGES } from '@/lib/keyword-density/stores';
 import type { ScreenshotReport } from '@/types/screenshotText';
 import { COPY } from '@/lib/screenshot-text/content';
 import { DEVICE_LABELS, OCR_LANGUAGES } from '@/lib/screenshot-text/constants';
@@ -11,6 +18,7 @@ import { formatNumber } from '../keyword-density/format';
 import { NgramTabs } from '../keyword-density/NgramTabs';
 import { StatTiles } from '../keyword-density/ResultsSummary';
 import { WarningGroups } from '../keyword-density/WarningGroups';
+import { CompetitorScreenshots } from './CompetitorScreenshots';
 import { CopyButton } from './CopyButton';
 import { ScreenshotCard } from './ScreenshotCard';
 import { ScreenshotTargetsTable } from './ScreenshotTargetsTable';
@@ -35,10 +43,16 @@ function Block({ title, children, actions, className = '' }: { title: string; ch
 export const ScreenshotResults = memo(function ScreenshotResults({
   report,
   images,
+  jobId,
+  readOnly = false,
 }: {
   report: ScreenshotReport;
   /** Image URL per screenshot index (store URL or local preview). */
   images: Readonly<Record<number, string | null>>;
+  /** The job that made the report: share links copy its saved report. */
+  jobId?: string;
+  /** A shared report page: no export, share, links or new jobs. */
+  readOnly?: boolean;
 }) {
   const [ngram, setNgram] = useState<NgramSize>('1');
   const columns = useMemo(() => screenshotColumns(report), [report]);
@@ -48,6 +62,18 @@ export const ScreenshotResults = memo(function ScreenshotResults({
 
   return (
     <div className="space-y-5 p-3 sm:p-6">
+      {!readOnly && (
+        <ExportBar
+          tool="screenshot-text"
+          language={report.language}
+          filenameBase="app-screenshot-text"
+          name={report.app?.title}
+          appUrl={report.app?.url}
+          csv={() => screenshotCsv(report)}
+          pdf={() => screenshotPdf(report)}
+          share={jobId ? { tool: 'screenshot-text', jobId } : null}
+        />
+      )}
       {report.app && (
         <div className="flex min-w-0 items-center gap-3" data-testid="report-app">
           <AppAvatar name={report.app.title} iconUrl={report.app.iconUrl || undefined} size={40} />
@@ -59,6 +85,21 @@ export const ScreenshotResults = memo(function ScreenshotResults({
               {[report.app.developer, report.device ? DEVICE_LABELS[report.device] : null, report.country?.toUpperCase(), languageName].filter(Boolean).join(' · ')}
             </p>
           </div>
+          {!readOnly && (
+          <Link
+            href={auditPrefillHref({
+              app: report.app.url,
+              country: report.country ?? undefined,
+              language: LANGUAGES.some((l) => l.code === report.language) ? (report.language as LanguageCode) : undefined,
+              targetKeywords: report.targets.map((t) => t.keyword),
+            })}
+            className="ml-auto inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-stroke-subtle px-3 py-1.5 text-sm font-medium text-fg-2 hover:bg-page-alt"
+            data-testid="coverage-link"
+          >
+            <ScanSearch className="size-4" aria-hidden />
+            Check listing coverage
+          </Link>
+          )}
         </div>
       )}
 
@@ -70,6 +111,9 @@ export const ScreenshotResults = memo(function ScreenshotResults({
           { key: 'withCaption', label: 'With caption', value: formatNumber(stats.withCaption) },
           { key: 'captionWords', label: 'Caption words', value: formatNumber(stats.captionWords) },
           { key: 'averageConfidence', label: 'Avg. confidence', value: stats.averageConfidence === null ? '–' : formatConfidence(stats.averageConfidence) },
+          ...(stats.averageCaptionScore === undefined
+            ? []
+            : [{ key: 'averageCaptionScore', label: 'Avg. caption score', value: stats.averageCaptionScore === null ? '–' : `${stats.averageCaptionScore} / 100` }]),
         ]}
       />
 
@@ -125,6 +169,12 @@ export const ScreenshotResults = memo(function ScreenshotResults({
           emptyMessage="No caption text was found on these screenshots."
         />
       </Block>
+
+      {report.app && report.device && !readOnly && (
+        <Block title="Competitor screenshots">
+          <CompetitorScreenshots report={report} />
+        </Block>
+      )}
 
       <p className="text-xs text-caption">{COPY.indexingNote}</p>
     </div>

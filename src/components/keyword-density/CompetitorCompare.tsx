@@ -34,7 +34,13 @@ function CompareResults({ data }: { data: CompareResponse }) {
       {data.competitors.length === 0 ? (
         <p className="text-sm text-fg-3">No apps found for “{data.keyword}” in this country.</p>
       ) : (
-        <div className="overflow-x-auto rounded-xl border border-stroke-subtle">
+        // Focusable region, so keyboard users can scroll the table sideways on small screens.
+        <div
+          role="region"
+          aria-label={`Top apps for “${data.keyword}”`}
+          tabIndex={0}
+          className="overflow-x-auto rounded-xl border border-stroke-subtle focus-visible:outline-2 focus-visible:outline-accent"
+        >
           <table className="w-full text-sm">
             <caption className="sr-only">Top apps for “{data.keyword}”</caption>
             <thead className="bg-page-alt text-xs">

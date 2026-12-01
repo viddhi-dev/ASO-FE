@@ -3,7 +3,7 @@
 import { memo, useState } from 'react';
 import { ChevronRight, ImageOff } from 'lucide-react';
 import { useCopyToClipboard } from '@/hooks/useCopyToClipboard';
-import type { LineRole, ScreenshotLine, ScreenshotResult } from '@/types/screenshotText';
+import type { CaptionScore, CaptionScoreStatus, LineRole, ScreenshotLine, ScreenshotResult } from '@/types/screenshotText';
 import { boxToPercent } from '@/lib/screenshot-text/boxes';
 import { captionText, confidenceLevel, formatConfidence, type ConfidenceLevel } from '@/lib/screenshot-text/report';
 import { Alert, Badge } from '../ui';
@@ -32,6 +32,48 @@ export function ConfidenceBadge({ confidence }: { confidence: number | null }) {
     <Badge tone={level.tone} title={level.hint}>
       {formatConfidence(confidence)} confidence
     </Badge>
+  );
+}
+
+const SCORE_STATUS: Readonly<Record<CaptionScoreStatus, { label: string; cls: string }>> = {
+  pass: { label: 'Passed', cls: 'text-emerald-700' },
+  partial: { label: 'Partly passed', cls: 'text-amber-700' },
+  fail: { label: 'Failed', cls: 'text-red-700' },
+  notChecked: { label: 'Not checked', cls: 'text-caption' },
+};
+
+function CaptionScoreBadge({ score }: { score: CaptionScore }) {
+  const tone = score.total >= 80 ? 'green' : score.total >= 50 ? 'amber' : 'red';
+  return (
+    <Badge tone={tone} title="Caption score: caption, short headline, readable size, keyword">
+      Caption {score.total}/100
+    </Badge>
+  );
+}
+
+/** The caption score items (plan section 22.4), collapsed: points and what to change. */
+function CaptionScoreDetails({ score, index }: { score: CaptionScore; index: number }) {
+  return (
+    <details className="group rounded-lg border border-stroke-subtle" data-testid={`caption-score-${index}`}>
+      <summary className="flex cursor-pointer list-none items-center gap-1.5 px-3 py-2 text-sm font-medium text-fg-2 [&::-webkit-details-marker]:hidden">
+        <ChevronRight className="size-4 transition-transform group-open:rotate-90" aria-hidden />
+        Caption score {score.total}/100
+      </summary>
+      <ul className="space-y-1.5 px-3 pb-3" aria-label={`Caption score of screenshot ${index}`}>
+        {score.items.map((item) => (
+          <li key={item.id} className="flex items-start justify-between gap-3 text-sm">
+            <span className="min-w-0">
+              <span className="font-medium text-fg">{item.label}</span>
+              <span className="block text-xs text-fg-3">{item.message}</span>
+            </span>
+            <span className={`shrink-0 text-xs tabular-nums ${SCORE_STATUS[item.status].cls}`} title={SCORE_STATUS[item.status].label}>
+              {item.status === 'notChecked' ? '–' : `${item.points} / ${item.max}`}
+              <span className="sr-only"> {SCORE_STATUS[item.status].label}</span>
+            </span>
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 }
 
@@ -141,7 +183,18 @@ export const ScreenshotCard = memo(function ScreenshotCard({ result, imageUrl }:
         <h3 id={titleId} className="text-sm font-medium text-fg">
           Screenshot {result.index}
         </h3>
-        {result.status === 'failed' ? <Badge tone="red">Failed</Badge> : <ConfidenceBadge confidence={result.confidence} />}
+        <div className="flex flex-wrap items-center gap-1.5">
+          {result.captionScore && <CaptionScoreBadge score={result.captionScore} />}
+          {result.status === 'failed' ? (
+            <Badge tone="red">Failed</Badge>
+          ) : result.textSource === 'ai' ? (
+            <Badge tone="blue" title="OCR could not read the caption well, so the AI read it from the image">
+              Read by AI
+            </Badge>
+          ) : (
+            <ConfidenceBadge confidence={result.confidence} />
+          )}
+        </div>
       </header>
 
       <ScreenshotImage result={result} imageUrl={imageUrl} highlight={highlight} />
@@ -155,6 +208,7 @@ export const ScreenshotCard = memo(function ScreenshotCard({ result, imageUrl }:
             <CaptionPart role="subheadline" text={result.subheadline} index={result.index} onHighlight={setHighlight} />
           </div>
           {!caption && <p className="text-sm text-fg-3">No caption text found on this screenshot.</p>}
+          {result.captionScore && <CaptionScoreDetails score={result.captionScore} index={result.index} />}
 
           <details className="group rounded-lg border border-stroke-subtle">
             <summary className="flex cursor-pointer list-none items-center gap-1.5 px-3 py-2 text-sm font-medium text-fg-2 [&::-webkit-details-marker]:hidden">

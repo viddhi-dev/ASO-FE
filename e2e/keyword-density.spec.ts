@@ -3,8 +3,10 @@ import type { APIResponse, Locator, Page } from '@playwright/test';
 import type { KeywordDensityConfigResponse, KeywordDensityAnalyzeRequest, KeywordDensityAnalyzeResponse } from '../src/types/keywordDensity';
 import { APP_STORE_EXAMPLE, PASTE_EXAMPLE, PLAY_EXAMPLE } from '../src/lib/keyword-density/content';
 import { LANGUAGES, LIMITS, STORE_FIELDS } from '../src/lib/keyword-density/stores';
+import type { AppAuditRequest, AppAuditResponse, CompareRequest } from '../src/types/appAudit';
 import { APP_STORE_RESPONSE, INTERNAL_ERROR_BODY, PASTE_RESPONSE, PLAY_RESPONSE, RATE_LIMITED_BODY } from '../src/test/fixtures/keywordDensity';
-import { apiStatusBadge, expect, HEALTH_OK, test, TOOL_PAGES } from './fixtures';
+import { AUDIT_APP_ID, AUDIT_APP_URL, AUDIT_NO_SUBTITLE_RESPONSE, AUDIT_RESPONSE, COMPARE_RESPONSE } from '../src/test/fixtures/appAudit';
+import { apiStatusBadge, escapeRegExp, expect, HEALTH_OK, test, TOOL_PAGES } from './fixtures';
 
 const PAGE_PATH = TOOL_PAGES[0].path;
 const ANALYZE_ROUTE = '**/api/v1/keyword-density/analyze';
@@ -47,11 +49,22 @@ async function analyzeExample(page: Page) {
   await expect(resultsHeading(page)).toBeVisible();
 }
 
+/** Opens the page and waits for hydration: the badge leaves "Checking API…" only then, so the form is interactive. */
+async function openTool(page: Page) {
+  await page.goto(PAGE_PATH);
+  await expect(apiStatusBadge(page)).toHaveText(`API connected v${HEALTH_OK.version}`);
+}
+
+/** The page opens on "App search"; most tests start in Fields mode. */
+async function openFieldsMode(page: Page) {
+  await openTool(page);
+  await page.getByRole('tab', { name: /Fields/ }).click();
+  await expect(page.getByRole('tab', { name: /Fields/ })).toHaveAttribute('aria-selected', 'true');
+}
+
 test.describe('keyword density checker (mocked API)', () => {
   test.beforeEach(async ({ page }) => {
-    await page.goto(PAGE_PATH);
-    // The badge leaves "Checking API…" only after hydration, so the form is interactive from here on.
-    await expect(apiStatusBadge(page)).toHaveText(`API connected v${HEALTH_OK.version}`);
+    await openFieldsMode(page);
   });
 
   test('Play Store fields: counters follow the store limits and Analyze shows the results', async ({ page }) => {
@@ -175,7 +188,7 @@ test.describe('keyword density checker (mocked API)', () => {
 
     await page.getByRole('tab', { name: /Paste text/ }).click();
     await expect(page.getByRole('radiogroup', { name: 'Store' })).toHaveCount(0);
-    await expect(page.getByRole('tab', { name: /App search/ })).toBeDisabled();
+    await expect(page.getByRole('tab', { name: /App search/ })).toBeEnabled();
     const text = page.getByLabel('Text to analyze');
     await text.fill(PASTE_EXAMPLE.text);
     await expect(await counterFor(page, text)).toHaveText(new RegExp(`^${PASTE_EXAMPLE.text.length.toLocaleString('en-US')} / 20,000`));
@@ -291,6 +304,143 @@ test.describe('keyword density checker (mocked API)', () => {
   });
 });
 
+const APP_AUDIT_ROUTE = '**/api/v1/keyword-density/app';
+const COMPARE_ROUTE = '**/api/v1/keyword-density/compare';
+const APP_SEARCH_ROUTE = '**/api/v1/apps/search**';
+const auditButton = (page: Page) => page.getByRole('button', { name: 'Audit app' });
+const appBox = (page: Page) => page.getByRole('combobox', { name: 'App' });
+
+async function addTargets(page: Page, keywords: readonly string[]) {
+  const box = page.getByRole('textbox', { name: /Target keywords/ });
+  for (const keyword of keywords) {
+    await box.fill(keyword);
+    await box.press('Enter');
+  }
+}
+
+test.describe('keyword density checker app audit (mocked API)', () => {
+  test.beforeEach(async ({ page }) => {
+    await openTool(page);
+  });
+
+  test('opens on App search; a pasted link audits the app and shows score, matrix and waste check', async ({ page }) => {
+    const bodies: AppAuditRequest[] = [];
+    await page.route(APP_AUDIT_ROUTE, async (route) => {
+      bodies.push(route.request().postDataJSON() as AppAuditRequest);
+      await route.fulfill({ status: HTTP_OK, json: AUDIT_RESPONSE });
+    });
+
+    await expect(page.getByRole('tab', { name: /App search/ })).toHaveAttribute('aria-selected', 'true');
+    await appBox(page).fill(AUDIT_APP_URL);
+    await expect(page.getByTestId('app-target')).toContainText('Ready to audit');
+    await addTargets(page, ['habit tracker', 'routine']);
+    await page.getByLabel(/Keyword field/).fill('habit,streak');
+    await auditButton(page).click();
+
+    await expect(resultsHeading(page)).toBeVisible();
+    expect(bodies).toEqual([
+      { input: AUDIT_APP_URL, store: 'appStore', country: 'us', language: 'en', targetKeywords: ['habit tracker', 'routine'], keywordField: 'habit,streak' },
+    ]);
+    await expect(page.getByTestId('audited-app')).toContainText(AUDIT_RESPONSE.app.title);
+    await expect(page.getByRole('img', { name: 'ASO Text Score 81 out of 100, good' })).toBeVisible();
+    await expect(page.getByTestId('score-basis')).toContainText('Based on the 90 of 100 points we could check');
+    await expect(page.getByTestId('placement-matrix').getByRole('rowheader', { name: /habit tracker/ })).toBeVisible();
+    await expect(page.getByTestId('waste-summary')).toContainText('19 characters');
+  });
+
+  test('a name search picks the app from the list', async ({ page }) => {
+    const searches: string[] = [];
+    await page.route(APP_SEARCH_ROUTE, async (route) => {
+      searches.push(new URL(route.request().url()).searchParams.get('q') ?? '');
+      const { country: _country, genre: _genre, ...summary } = AUDIT_RESPONSE.app;
+      await route.fulfill({ status: HTTP_OK, json: { results: [summary] } });
+    });
+    const bodies: AppAuditRequest[] = [];
+    await page.route(APP_AUDIT_ROUTE, async (route) => {
+      bodies.push(route.request().postDataJSON() as AppAuditRequest);
+      await route.fulfill({ status: HTTP_OK, json: AUDIT_RESPONSE });
+    });
+
+    await appBox(page).fill('habit tracker');
+    await page.getByRole('option', { name: new RegExp(escapeRegExp(AUDIT_RESPONSE.app.title)) }).click();
+    await auditButton(page).click();
+
+    await expect(page.getByTestId('audited-app')).toBeVisible();
+    expect(searches.at(-1)).toBe('habit tracker');
+    expect(bodies[0]).toMatchObject({ input: AUDIT_APP_ID, store: 'appStore' });
+  });
+
+  test('asks for an app first and sends nothing', async ({ page }) => {
+    let calls = 0;
+    await page.route(APP_AUDIT_ROUTE, (route) => {
+      calls += 1;
+      return route.fulfill({ status: HTTP_OK, json: AUDIT_RESPONSE });
+    });
+
+    await auditButton(page).click();
+
+    await expect(page.getByTestId('pick-app-error')).toContainText('Pick an app');
+    expect(calls).toBe(0);
+  });
+
+  test('compare with top 5, then "Edit in Fields mode" moves the listing into Fields', async ({ page }) => {
+    await page.route(APP_AUDIT_ROUTE, (route) => route.fulfill({ status: HTTP_OK, json: AUDIT_NO_SUBTITLE_RESPONSE }));
+    const compareBodies: CompareRequest[] = [];
+    await page.route(COMPARE_ROUTE, async (route) => {
+      compareBodies.push(route.request().postDataJSON() as CompareRequest);
+      await route.fulfill({ status: HTTP_OK, json: COMPARE_RESPONSE });
+    });
+
+    await appBox(page).fill(AUDIT_APP_URL);
+    await addTargets(page, ['habit tracker']);
+    await auditButton(page).click();
+    await expect(page.getByTestId('subtitle-missing')).toBeVisible();
+
+    await page.getByRole('button', { name: 'Compare with top 5' }).click();
+    const results = page.getByTestId('compare-results');
+    await expect(results.getByTestId('competitor-row')).toHaveCount(COMPARE_RESPONSE.competitors.length);
+    await expect(page.getByTestId('keyword-gaps').getByRole('listitem')).toHaveText(['to-do list · 2 apps', 'daily · 2 apps']);
+    expect(compareBodies[0]).toMatchObject({ keyword: 'habit tracker', store: 'appStore', excludeAppId: AUDIT_APP_ID });
+
+    await page.getByRole('button', { name: 'Edit in Fields mode' }).click();
+    await expect(page.getByRole('tab', { name: /Fields/ })).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByLabel('App name', { exact: true })).toHaveValue(AUDIT_RESPONSE.app.title);
+    await expect(page.getByLabel('Subtitle', { exact: true })).toHaveValue('');
+  });
+
+  test('store errors show Retry; rate limits say how many minutes to wait', async ({ page }) => {
+    let status = 404;
+    await page.route(APP_AUDIT_ROUTE, (route) =>
+      status === 404
+        ? route.fulfill({ status, json: { error: { code: 'APP_NOT_FOUND', message: 'No such app' } } })
+        : route.fulfill({ status, json: RATE_LIMITED_BODY, headers: { 'Retry-After': '1500' } }),
+    );
+
+    await appBox(page).fill(AUDIT_APP_URL);
+    await auditButton(page).click();
+    const alert = page.getByTestId('analyze-error');
+    await expect(alert).toContainText('No app with this link or ID in the selected country');
+
+    status = HTTP_TOO_MANY_REQUESTS;
+    await alert.getByRole('button', { name: 'Retry' }).click();
+    await expect(alert).toContainText('Too many app checks, try again in 25 minutes.');
+  });
+
+  test('has no WCAG 2.1 A/AA violations with the audit results shown (axe-core)', async ({ page }) => {
+    await page.route(APP_AUDIT_ROUTE, (route) => route.fulfill({ status: HTTP_OK, json: AUDIT_RESPONSE }));
+    await page.route(COMPARE_ROUTE, (route) => route.fulfill({ status: HTTP_OK, json: COMPARE_RESPONSE }));
+    await appBox(page).fill(AUDIT_APP_URL);
+    await addTargets(page, ['habit tracker']);
+    await auditButton(page).click();
+    await page.getByRole('button', { name: 'Compare with top 5' }).click();
+    await expect(page.getByTestId('compare-results')).toBeVisible();
+
+    const { violations } = await new AxeBuilder({ page }).withTags(WCAG_TAGS).exclude(NEXT_DEV_TOOLS_SELECTOR).analyze();
+
+    expect(violations.map(({ id, nodes }) => ({ id, targets: nodes.map((node) => node.target.join(' ')) }))).toEqual([]);
+  });
+});
+
 test.describe('keyword density checker (live backend)', { tag: '@live' }, () => {
   /** Skips the test (with the reason) when the endpoint is not reachable through the /api rewrite. */
   function requireEndpoint(response: APIResponse | null, what: string) {
@@ -320,8 +470,7 @@ test.describe('keyword density checker (live backend)', { tag: '@live' }, () => 
         .catch(() => null);
       requireEndpoint(probe, 'POST /api/v1/keyword-density/analyze');
 
-      await page.goto(PAGE_PATH);
-      await expect(apiStatusBadge(page)).toHaveText(`API connected v${HEALTH_OK.version}`);
+      await openFieldsMode(page);
       if (store === 'appStore') await page.getByRole('radio', { name: 'App Store' }).check();
       const analyzed = page.waitForResponse((r) => r.url().endsWith('/api/v1/keyword-density/analyze') && r.request().method() === 'POST');
       await analyzeExample(page);
@@ -368,4 +517,28 @@ test.describe('keyword density checker (live backend)', { tag: '@live' }, () => 
       await expect(page.getByTestId('highlight-summary')).toHaveText(`“${top.phrase}”: ${markCount} ${markCount === 1 ? 'match' : 'matches'} in your text`);
     });
   }
+
+  test('real app audit round trip (App Store): header, score and matrix show the API data', async ({ page, request }) => {
+    const link = 'https://apps.apple.com/us/app/calm/id571800810';
+    const probe = await request
+      .post('/api/v1/keyword-density/app', { data: { input: link, country: 'us', language: 'en', targetKeywords: ['meditation'] }, failOnStatusCode: false })
+      .catch(() => null);
+    requireEndpoint(probe, 'POST /api/v1/keyword-density/app (needs the App Store)');
+
+    await openTool(page);
+    const audited = page.waitForResponse((r) => r.url().endsWith('/api/v1/keyword-density/app') && r.request().method() === 'POST');
+    await appBox(page).fill(link);
+    await addTargets(page, ['meditation', 'sleep']);
+    await auditButton(page).click();
+    const response = await audited;
+    expect(response.status()).toBe(HTTP_OK);
+    const data = (await response.json()) as AppAuditResponse;
+
+    expect(data.app).toMatchObject({ store: 'appStore', appId: '571800810', country: 'us' });
+    await expect(page.getByTestId('audited-app')).toContainText(data.app.title);
+    const score = data.analysis.score;
+    if (!score) throw new Error('the audit response has no score');
+    await expect(page.getByRole('img', { name: new RegExp(`^ASO Text Score ${score.total} out of 100`) })).toBeVisible();
+    await expect(page.getByTestId('placement-matrix').getByRole('rowheader', { name: /meditation/ })).toBeVisible();
+  });
 });

@@ -12,7 +12,13 @@ export function PlacementMatrix({ data }: { data: KeywordDensityAnalyzeResponse 
   const { columns, rows } = placementMatrix(data);
   if (!rows.length || !columns.length) return <p className="text-sm text-fg-3">No keywords to place yet.</p>;
   return (
-    <div className="overflow-x-auto rounded-xl border border-stroke-subtle">
+    // Focusable region: keyboard users can scroll the matrix sideways on small screens (it holds nothing focusable).
+    <div
+      role="region"
+      aria-label="Keyword placement by field"
+      tabIndex={0}
+      className="overflow-x-auto rounded-xl border border-stroke-subtle focus-visible:outline-2 focus-visible:outline-accent"
+    >
       <table className="w-full text-sm" data-testid="placement-matrix">
         <caption className="sr-only">Keyword placement by field</caption>
         <thead className="bg-page-alt text-xs">
